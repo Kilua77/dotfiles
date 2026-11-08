@@ -282,8 +282,32 @@ cmd_set() {  # cmd_set <9router|anthropic>
     expr='s/^export /# export /'
   fi
   rewrite "$b" "$e" "$expr"
+  sync_tmux_environment "$b" "$e" "$want"
   echo "claude-route: switched to $want (routing exports in ~/.localrc)"
   echo "$RESTART_NOTE"
+}
+
+# tmux's global environment is captured once, when its server starts (or on
+# attach, only for vars listed in `update-environment` — these aren't), then
+# handed to every new window/pane *before* the shell runs ~/.zshrc. A toggle
+# that only edits ~/.localrc leaves that stale snapshot in place: a long-lived
+# tmux server keeps injecting the old mode into brand-new windows, even though
+# a fresh terminal outside tmux is correct (lesson 2026-11-08 — Moncef saw
+# ANTHROPIC_BASE_URL survive a switch to anthropic, only inside tmux).
+# Still doesn't fix panes already running a shell (those keep their inherited
+# copy until `unset` or a new window) — that's what RESTART_NOTE is for.
+sync_tmux_environment() {  # sync_tmux_environment <begin> <end> <9router|anthropic>
+  local b=$1 e=$2 want=$3 v val
+  command -v tmux >/dev/null 2>&1 || return 0
+  tmux list-sessions >/dev/null 2>&1 || return 0
+  if [ "$want" = anthropic ]; then
+    for v in $VARS; do tmux set-environment -g -u "$v" 2>/dev/null || true; done
+  else
+    for v in $VARS; do
+      val=$(block_value "$b" "$e" "$v")
+      [ -n "$val" ] && tmux set-environment -g "$v" "$val" 2>/dev/null || true
+    done
+  fi
 }
 
 cmd_status() {
