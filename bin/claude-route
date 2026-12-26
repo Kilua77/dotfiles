@@ -82,7 +82,7 @@ active_names() {  # variable names currently exported inside the block
 
 shell_quote() {
   case $1 in
-    *[!A-Za-z0-9_:@%+=.,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+    *[!A-Za-z0-9_:@%+=.,/-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
     *) printf '%s' "$1" ;;
   esac
 }
@@ -292,8 +292,8 @@ cmd_set() {  # cmd_set <9router|anthropic>
 # handed to every new window/pane *before* the shell runs ~/.zshrc. A toggle
 # that only edits ~/.localrc leaves that stale snapshot in place: a long-lived
 # tmux server keeps injecting the old mode into brand-new windows, even though
-# a fresh terminal outside tmux is correct (lesson 2026-11-08 — Moncef saw
-# ANTHROPIC_BASE_URL survive a switch to anthropic, only inside tmux).
+# a fresh terminal outside tmux is correct (lesson 2026-11-08:
+# ANTHROPIC_BASE_URL survived a switch to anthropic, only inside tmux).
 # Still doesn't fix panes already running a shell (those keep their inherited
 # copy until `unset` or a new window) — that's what RESTART_NOTE is for.
 sync_tmux_environment() {  # sync_tmux_environment <begin> <end> <9router|anthropic>
@@ -305,7 +305,7 @@ sync_tmux_environment() {  # sync_tmux_environment <begin> <end> <9router|anthro
   else
     for v in $VARS; do
       val=$(block_value "$b" "$e" "$v")
-      [ -n "$val" ] && tmux set-environment -g "$v" "$val" 2>/dev/null || true
+      if [ -n "$val" ]; then tmux set-environment -g "$v" "$val" 2>/dev/null || true; fi
     done
   fi
 }
