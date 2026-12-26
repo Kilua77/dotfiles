@@ -22,14 +22,18 @@
 #     a literal URL in a manifest is rejected (secrets never enter a repo).
 #   - stdio servers are declare-to-monitor ("mode": "manual"): doctor
 #     verifies presence, no script ever touches them.
-#   - MCP: register = remove-then-add (idempotent); deselect = remove.
+#   - MCP: a server already registered with the wanted URL is left alone;
+#     new or changed = remove-then-add; deselect = remove. Never re-register
+#     an unchanged server: `claude mcp remove` also deletes its OAuth token.
 #     A user-scope server named by NO manifest is a note; --prune removes it.
 #   - plugins: missing → install; enabled enforced; enabled-but-undeclared
-#     is a note; --prune DISABLES it (never uninstalls).
+#     is a note; --prune DISABLES it (never uninstalls). Claude Code's own
+#     *@builtin plugins are ignored.
 #   - cross-layer collisions (same MCP/plugin name, different spec) are
 #     reported and the entry is skipped — the stack must not be ambiguous.
 #
-# The whole run is gated on the sha256 of every manifest + ~/.localrc, so an
+# The whole run is gated on the sha256 of every manifest + the ~/.localrc
+# values it reads (the two selections above and the env: URLs), so an
 # unchanged stack is a no-op (--force re-runs). WARN-and-continue: one bad
 # entry never blocks the others. Registration changes only appear in NEW
 # Claude Code sessions (connect with /mcp).
@@ -99,7 +103,10 @@ if [ "${#settings_owners[@]}" -gt 1 ]; then
   warn "settings template shipped by several layers: ${settings_owners[*]} — exactly one owner allowed (docs/LAYERS.md)"
 fi
 
-# --- the gate: manifests + localrc unchanged ⇒ no-op -----------------------------
+# --- the gate: manifests + the localrc values read here unchanged ⇒ no-op --------
+# Only the values this script consumes are hashed: a routing switch or a key
+# rotation elsewhere in ~/.localrc must not trigger a convergence. The temp file
+# is private (mktemp, mode 600) and only its sha256 is kept.
 # shellcheck source=/dev/null
 . "$ENGINE_ROOT/script/gate.sh"
 gate_input="$(mktemp)"
@@ -108,9 +115,17 @@ for m in "${manifests[@]}"; do
   printf '### %s\n' "$m" >> "$gate_input"
   cat "$m" >> "$gate_input" 2>/dev/null || true
 done
-if [ -f "$HOME/.localrc" ]; then printf '### localrc\n' >> "$gate_input"; fi
+{
+  printf '### machine selection\n'
+  printf 'DOTFILES_MCP_SERVERS=%s\n' "${DOTFILES_MCP_SERVERS:-}"
+  printf 'DOTFILES_SKIP_PLUGINS=%s\n' "${DOTFILES_SKIP_PLUGINS:-}"
+  while IFS= read -r var; do
+    [ -n "$var" ] && printf '%s=%s\n' "$var" "${!var:-}"
+  done < <(jq -rs '[ .[].mcp // {} | .[].url // "" | select(test("^env:[A-Za-z_][A-Za-z0-9_]*$"))
+                     | ltrimstr("env:") ] | unique | .[]' "${manifests[@]}" 2>/dev/null)
+} >> "$gate_input"
 if [ "$FORCE" -eq 0 ] && ! gate claude-sync "$gate_input"; then
-  say 'manifests and localrc unchanged since the last run — skipped (claude-sync --force to re-run)'
+  say 'manifests and machine selection unchanged since the last run — skipped (claude-sync --force to re-run)'
   exit 0
 fi
 
@@ -216,7 +231,13 @@ for name in $mcp_all; do
   esac
 
   if [ "$have_claude" -eq 1 ]; then
-    # remove-then-add: idempotent, and the only path that also fixes a URL change.
+    # Already registered as wanted: leave it alone, its OAuth token included.
+    if jq -e --arg n "$name" --arg u "$val" \
+         '.mcpServers[$n] | .type == "http" and .url == $u' \
+         "$HOME/.claude.json" >/dev/null 2>&1; then
+      continue
+    fi
+    # remove-then-add: the only path that also fixes a URL change.
     claude mcp remove --scope user "$name" >/dev/null 2>&1 || true
     if claude mcp add --transport http --scope user "$name" "$val" >/dev/null 2>&1; then
       changed=$((changed + 1))
@@ -315,8 +336,10 @@ if [ "$have_claude" -eq 1 ]; then
     fi
   done
 
-  # Enabled but declared nowhere: note (or disable with --prune).
+  # Enabled but declared nowhere: note (or disable with --prune). The built-in
+  # plugins ship with Claude Code itself: never ours to note or disable.
   for pid in $live_enabled; do
+    case "$pid" in *@builtin) continue ;; esac
     case " $plugins_all " in
       *" $pid "*) ;;
       *)

@@ -186,6 +186,8 @@ jobs:
           set -euo pipefail
           command -v jq >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq jq; }
           bash script/tests/adopt-merge.bash
+      - name: claude-sync regression suite (13 cases)
+        run: bash script/tests/claude-sync.bash
 
   # The acceptance test for the local/ layer: the complete userland install
   # as a non-root user, on the two distro families we care about, plus a

@@ -93,7 +93,7 @@ and `DOTFILES_SKIP_PLUGINS` (declared plugin disabled, never uninstalled).
   `"mode": "manual"` — verified by doctor, never touched by scripts.
 - Plugins: missing → installed; `enabled` enforced via enable/disable;
   live state read from `claude plugin list --json`. An enabled-but-undeclared
-  plugin is a doctor note; `claude-sync --prune` disables it (never
+  plugin is a `claude-sync` note; `--prune` disables it (never
   uninstalls).
 
 ## Why no third-party manager

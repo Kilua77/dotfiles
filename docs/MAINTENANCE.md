@@ -103,14 +103,18 @@ collision in the model. Gate keys inside a layer are namespaced
 A layer carrying `claude/manifest.json` gets its MCP servers, marketplaces
 and plugins converged to the manifest union (machine-filtered by
 `DOTFILES_MCP_SERVERS` / `DOTFILES_SKIP_PLUGINS`) whenever its install runs
-— the converger is `script/claude-sync`, gated on manifests + `~/.localrc`:
+— the converger is `script/claude-sync`, gated on the manifests + the
+`~/.localrc` values it reads (the two selections and the `env:` URLs):
 
 ```sh
 ~/.dotfiles/script/claude-sync --force         # re-run despite the gate
-~/.dotfiles/script/claude-sync --prune         # disable undeclared enabled plugins / drop undeclared servers
+~/.dotfiles/script/claude-sync --force --prune # disable undeclared enabled plugins / drop undeclared servers
 ```
 
 Plugin mutations are disable-not-uninstall; `--prune` says so in its output.
+A server already registered with the wanted URL is never re-registered:
+`claude mcp remove` also deletes its OAuth token.
+Regression suite: `script/tests/claude-sync.bash`.
 
 ## Before pushing
 
