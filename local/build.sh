@@ -100,15 +100,21 @@ select_compiler() {
 
 # --- Generic source build ------------------------------------------------------
 
-build_source() {  # build_source <name> <url> <tarball> <srcdir> [configure args...]
-    name="$1" url="$2" tball="$3" src="$4"
+build_source() {  # build_source <name> <urls> <tarball> <srcdir> [configure args...]
+    # <urls>: one URL, or several separated by spaces, tried in order.
+    name="$1" urls="$2" tball="$3" src="$4"
     shift 4
     tmp="$(mktemp -d 2>/dev/null)" || {
         echo "WARN: local: $name: mktemp failed"
         return 1
     }
     echo "local: $name: downloading ${tball}"
-    if ! fetch "$url" "$tmp/$tball"; then
+    fetched=0
+    for url in $urls; do
+        if fetch "$url" "$tmp/$tball"; then fetched=1; break; fi
+        echo "local: $name: not available at $url"
+    done
+    if [ "$fetched" -eq 0 ]; then
         echo "WARN: local: $name: download failed"
         rm -rf "$tmp"
         return 1
@@ -319,8 +325,10 @@ run_build() {
         # layer builds (--without-shared). Static modules baked into the
         # zsh binary link it fine — and nothing here ever dlopens a zsh
         # module at runtime (plugins are sourced scripts).
+        # Two URLs: upstream keeps only the latest release in pub/ and moves
+        # the previous one to pub/old/ the day a new version ships.
         build_source zsh \
-            "https://www.zsh.org/pub/zsh-$ZSH_VER.tar.xz" \
+            "https://www.zsh.org/pub/zsh-$ZSH_VER.tar.xz https://www.zsh.org/pub/old/zsh-$ZSH_VER.tar.xz" \
             "zsh-$ZSH_VER.tar.xz" "zsh-$ZSH_VER" \
             --enable-multibyte --disable-dynamic \
             || failed=1
