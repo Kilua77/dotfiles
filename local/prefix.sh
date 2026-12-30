@@ -35,7 +35,9 @@
 #   - LLVM: all-or-nothing on clang — a system set with clang, clangd,
 #     clang-format AND clang-tidy all >= LLVM_MIN (16) is kept; anything
 #     less installs the whole pinned prefix (a half system/half local
-#     toolchain is worse than either)
+#     toolchain is worse than either). A suite installed under versioned
+#     names only (clang-18, clang-tidy-18: Debian, Ubuntu) is linked: the
+#     pinned tarball needs libtinfo.so.5, gone from Ubuntu 24.04
 #
 # Gate: local-prefix, over this file itself — the pins live here, so
 # editing one changes the hash and re-runs the layer.
@@ -55,6 +57,27 @@ LOCAL_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 . "$LOCAL_DIR/lib.sh"
 # shellcheck source=/dev/null  # gate.sh is linted on its own
 . "$LOCAL_DIR/../script/gate.sh"
+
+# llvm_link_versioned <dir> — link the newest complete suite that <dir> holds
+# under versioned names; false when there is none. lld is a separate package:
+# linked when present, and our own link to an lld that does not start goes away.
+llvm_link_versioned() {
+    for v in 22 21 20 19 18 17 16; do
+        for t in clang clang++ clangd clang-format clang-tidy; do
+            "$1/$t-$v" --version >/dev/null 2>&1 || continue 2
+        done
+        for t in clang clang++ clangd clang-format clang-tidy lld ld.lld; do
+            if [ -x "$1/$t-$v" ]; then
+                ln -sfn "$1/$t-$v" "$LOCAL_BIN/$t"
+            elif [ -L "$LOCAL_BIN/$t" ] && ! "$LOCAL_BIN/$t" --version >/dev/null 2>&1; then
+                rm "$LOCAL_BIN/$t"
+            fi
+        done
+        echo "local: llvm: system suite $v linked from $1"
+        return 0
+    done
+    return 1
+}
 
 # Machine flags live in ~/.localrc — never committed.
 # shellcheck source=/dev/null  # user-local, by definition not in this repo
@@ -186,6 +209,8 @@ run_prefix() {
             done
             if [ "$system_ok" = 1 ]; then
                 echo "local: llvm: system $(bin_version "$(command -v clang)") kept (full suite >= $LLVM_MIN)"
+            elif llvm_link_versioned /usr/bin; then
+                :
             else
                 # shellcheck disable=SC2086  # llvm_bins is a deliberate word list
                 prefix_install llvm "$LLVM_VER" \
